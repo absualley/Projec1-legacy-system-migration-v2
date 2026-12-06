@@ -1,0 +1,21 @@
+---
+project_name: legacy-system-migration-v2
+deployment_environment: dev
+
+web_server: apache2
+
+php_packages:
+  - php
+  - libapache2-mod-php
+  - php-mysql
+  - php-cli
+  - php-common
+  - php-curl
+  - php-xml
+  - php-mbstring
+  - php-zip
+  - php-gd
+
+wordpress_database: wordpress_db
+wordpress_db_user: wordpress_user
+wordpress_db_password: "SET_USING_ANSIBLE_VAULT"
