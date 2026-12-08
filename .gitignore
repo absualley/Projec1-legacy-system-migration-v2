@@ -47,3 +47,4 @@ vault-password.txt
 
 .vscode/
 .idea/
+wordpress_db_backup.sql

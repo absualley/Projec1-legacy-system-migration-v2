@@ -2,9 +2,9 @@
 
 ## Overview
 
-This document records common issues encountered while provisioning AWS infrastructure and deploying WordPress using Terraform and Ansible.
+This document records common issues encountered while provisioning AWS infrastructure, deploying WordPress, and migrating the WordPress database from an EC2-hosted MySQL installation to Amazon RDS.
 
-It includes symptoms, likely causes, and corrective actions.
+It includes symptoms, likely causes, corrective actions, and lessons learned.
 
 ## 1. Terraform Issues
 
@@ -92,7 +92,70 @@ Check file permissions and ensure another Terraform process is not running.
 
 Do not manually delete a state lock without first confirming that no active operation depends on it.
 
-## 2. Ansible Issues
+### Error: RDS deletion protection prevents deletion
+
+**Cause:** RDS deletion protection is enabled to prevent accidental database removal.
+
+**Resolution:**
+
+Review the database backup and retention requirements before changing deletion protection.
+
+Do not disable deletion protection unless you have explicitly approved the database retirement and secured the required backup.
+
+## 2. AWS Networking and Connectivity Issues
+
+### Error: EC2 cannot connect to RDS
+
+**Cause:** Possible security group restrictions, incorrect database endpoint, incorrect port, or network routing problems.
+
+**Resolution:**
+
+Verify the following:
+
+- RDS is deployed in the intended VPC.
+- RDS uses the correct private DB subnet group.
+- RDS is not publicly accessible.
+- The RDS security group allows inbound TCP port 3306 from the EC2 application security group.
+- The EC2 instance can resolve the RDS endpoint.
+- The RDS database status is `available`.
+
+Test connectivity from EC2:
+
+```bash
+nc -vz YOUR_RDS_ENDPOINT 3306
+```
+
+A successful connection indicates that the TCP connection to the database port is reachable.
+
+### Error: Connection timed out
+
+**Cause:** The database port may be blocked by security groups, network ACLs, or routing configuration.
+
+**Resolution:**
+
+Check the EC2 and RDS security groups.
+
+For this architecture, the RDS security group should allow MySQL traffic only from the EC2 application security group.
+
+Do not expose the private database to `0.0.0.0/0`.
+
+### Error: Could not resolve database hostname
+
+**Cause:** The RDS endpoint may be incorrect or DNS resolution may not be working.
+
+**Resolution:**
+
+Verify the RDS endpoint in the AWS RDS console or Terraform outputs.
+
+Test DNS resolution from EC2:
+
+```bash
+nslookup YOUR_RDS_ENDPOINT
+```
+
+Use the actual RDS endpoint, not an EC2 public IP or an outdated database hostname.
+
+## 3. Ansible Issues
 
 ### Error: No inventory was parsed
 
@@ -178,14 +241,42 @@ Correct the reported issue before deployment.
 
 **Resolution:**
 
-Verify the password file location and permissions. Confirm that the correct Vault password is being used.
+Verify the password file location and permissions.
+
+```bash
+chmod 600 ~/.ansible/vault_pass
+```
+
+Confirm that Ansible can decrypt the variables:
 
 ```bash
 ansible-vault view group_vars/all.yml \
   --vault-password-file ~/.ansible/vault_pass
 ```
 
-## 3. Apache, PHP, and MySQL Issues
+When running Ansible commands that require encrypted variables, include:
+
+```bash
+--vault-password-file ~/.ansible/vault_pass
+```
+
+Do not share or commit the Vault password file.
+
+### Important: Original Ansible MySQL role conflicts with RDS architecture
+
+**Cause:** The original MySQL role was designed to install and configure MySQL locally on EC2.
+
+After migration, the database runs on Amazon RDS instead.
+
+**Resolution:**
+
+Review and update the Ansible roles before running the full playbook against the migrated application server.
+
+Do not blindly run the original full playbook against the live RDS-based environment. It may install or configure local MySQL unnecessarily or interfere with the existing application.
+
+For the migrated environment, use the targeted WordPress configuration template deployment when only the database connection settings need to change.
+
+## 4. Apache, PHP, and MySQL Issues
 
 ### Error: Apache is not running
 
@@ -205,41 +296,152 @@ Restart Apache if appropriate:
 sudo systemctl restart apache2
 ```
 
-### Error: MySQL service is inactive
+### Error: MySQL service is inactive on EC2
 
-**Cause:** MySQL installation, configuration, or service startup failed.
+**Cause:** MySQL may not be installed, may have stopped, or may no longer be the active database service after migration.
 
 **Resolution:**
 
-Check:
+For the original deployment, check:
 
 ```bash
 sudo systemctl status mysql
 ```
 
-Review service logs:
+For the migrated architecture, remember that the application database is hosted on RDS. The EC2 application server does not need to run a local MySQL server for WordPress to use RDS.
 
-```bash
-sudo journalctl -u mysql --no-pager -n 50
-```
+Do not restart or reinstall local MySQL simply because the application has moved to RDS.
 
 ### Error: WordPress database connection failed
 
-**Cause:** Possible database name, username, password, host, or MySQL service configuration mismatch.
+**Cause:** Possible database name, username, password, host, or network connectivity mismatch.
 
 **Resolution:**
 
-Verify the database configuration in `wp-config.php` and confirm that the MySQL service is active.
+Verify the WordPress database settings in `wp-config.php`.
 
-Check the database:
+The migrated configuration should use the RDS endpoint:
 
-```bash
-sudo mysql -e "SHOW DATABASES;"
+```php
+define('DB_NAME', '{{ wordpress_database }}');
+define('DB_USER', '{{ wordpress_db_user }}');
+define('DB_PASSWORD', '{{ wordpress_db_password }}');
+define('DB_HOST', '{{ wordpress_db_host }}');
 ```
 
-Confirm that the WordPress database and user exist.
+Check that the RDS endpoint is correct and that the application can reach port 3306.
 
-## 4. WordPress Issues
+Also confirm that the database user has the necessary permissions on `wordpress_db`.
+
+## 5. Amazon RDS and Database Migration Issues
+
+### Error: MySQL Access denied for user
+
+**Cause:** Incorrect database username or password, or insufficient database privileges.
+
+**Resolution:**
+
+Verify the credentials stored in Ansible Vault.
+
+Check that the application database user exists in RDS and has the required permissions.
+
+For example, an authorized database administrator can review grants using:
+
+```sql
+SHOW GRANTS FOR 'wordpress_user'@'%';
+```
+
+Do not place database passwords directly into shell commands or source-controlled files.
+
+### Error: MySQL connection refused
+
+**Cause:** The RDS instance may be unavailable, the endpoint may be incorrect, or the database port may not be reachable.
+
+**Resolution:**
+
+Check the RDS instance status in AWS.
+
+Verify the endpoint and test port connectivity from EC2:
+
+```bash
+nc -vz YOUR_RDS_ENDPOINT 3306
+```
+
+### Error: Database import fails
+
+**Cause:** Possible connection problems, incorrect database permissions, an incomplete backup, or an incorrect target database.
+
+**Resolution:**
+
+Confirm that:
+
+- The database backup file exists.
+- The RDS database is available.
+- The target database exists.
+- The database user has sufficient privileges.
+- The backup file is readable and complete.
+
+Use the original backup file for recovery if necessary.
+
+Do not delete the original database until migration validation and the rollback period are complete.
+
+### Error: Database table counts do not match
+
+**Cause:** The migration may be incomplete, or table row estimates may differ from exact row counts.
+
+**Resolution:**
+
+Use exact SQL queries rather than relying on estimated `information_schema.tables.table_rows` values.
+
+For example:
+
+```sql
+SELECT COUNT(*) FROM wp_posts;
+SELECT COUNT(*) FROM wp_users;
+SELECT COUNT(*) FROM wp_options;
+```
+
+Compare the original database and RDS results.
+
+For this project, exact row counts were verified for six important tables:
+
+- `wp_posts`: 6
+- `wp_users`: 1
+- `wp_options`: 145
+- `wp_postmeta`: 2
+- `wp_usermeta`: 19
+- `wp_comments`: 1
+
+The remaining six tables still require exact row-count validation.
+
+### Error: Cannot connect to private RDS from a local Mac
+
+**Cause:** RDS is private and does not accept direct public internet connections.
+
+**Resolution:**
+
+Create an SSH tunnel through the EC2 application server.
+
+Example:
+
+```bash
+ssh -i ~/.ssh/aws/wordpress-key.pem \
+  -N \
+  -L 3307:YOUR_RDS_ENDPOINT:3306 \
+  ubuntu@YOUR_EC2_PUBLIC_IP
+```
+
+Keep the SSH tunnel terminal open while using the connection.
+
+In another Mac terminal, connect through the local forwarded port:
+
+```bash
+mysql -h 127.0.0.1 -P 3307 -u wordpress_user -p
+```
+
+The local port `3307` forwards traffic to RDS port `3306` through EC2.
+
+## 6. WordPress Issues
 
 ### Error: HTTP 403 Forbidden
 
@@ -293,7 +495,27 @@ curl -I http://YOUR_EC2_PUBLIC_IP
 
 Confirm that the EC2 security group permits HTTP traffic.
 
-## 5. Git and GitHub Issues
+### WordPress homepage loads but database functionality fails
+
+**Cause:** The web server may be working while the database connection or database queries are failing.
+
+**Resolution:**
+
+Test WordPress database connectivity through PHP:
+
+```bash
+sudo -u www-data php -r 'require "/var/www/html/wp-load.php"; global $wpdb; echo $wpdb->get_var("SELECT 1") . PHP_EOL;'
+```
+
+Expected output:
+
+```text
+1
+```
+
+A successful result confirms that WordPress can execute a basic database query.
+
+## 7. Git and GitHub Issues
 
 ### Error: Password authentication is not supported
 
@@ -327,19 +549,31 @@ git remote set-url origin YOUR_GITHUB_REPOSITORY_URL
 
 **Resolution:**
 
-Check ignore rules and ensure Terraform state, local variable files, private keys, and Vault password files are excluded.
+Check ignore rules and ensure Terraform state, local variable files, database backups, private keys, and Vault password files are excluded.
 
-## 6. Deployment Validation Checklist
+## 8. Deployment Validation Checklist
 
-Use these commands after deployment:
+Use these checks after deployment.
+
+Validate Terraform:
 
 ```bash
+cd terraform
 terraform validate
 ```
 
+Test Ansible connectivity:
+
 ```bash
-ansible webservers -m ping
+cd ../ansible
+
+ansible webservers \
+  -i inventory \
+  -m ping \
+  --vault-password-file ~/.ansible/vault_pass
 ```
+
+Check playbook syntax:
 
 ```bash
 ansible-playbook --syntax-check \
@@ -347,16 +581,27 @@ ansible-playbook --syntax-check \
   playbook.yml
 ```
 
+Check the HTTP response:
+
 ```bash
 curl -I http://YOUR_EC2_PUBLIC_IP
 ```
 
+Check Apache:
+
 ```bash
-ansible webservers -b -m shell \
-  -a "systemctl is-active apache2 mysql"
+ansible webservers \
+  -i inventory \
+  -b \
+  -m shell \
+  -a "systemctl is-active apache2"
 ```
 
-## 7. Lessons Learned
+Test WordPress database connectivity using the PHP query described in Section 6.
+
+Verify that the RDS database contains all 12 WordPress tables and compare exact row counts.
+
+## 9. Lessons Learned
 
 - Terraform commands must be executed from the correct configuration directory.
 - AWS Access Keys and EC2 SSH key pairs serve different purposes.
@@ -364,12 +609,19 @@ ansible webservers -b -m shell \
 - Security group rules must permit the required application and administrative traffic.
 - Ansible inventory and SSH settings must match the actual EC2 instance.
 - Ansible Vault protects sensitive variables from being stored as plaintext.
-- Git ignore rules are essential for protecting local configuration and infrastructure state.
+- Git ignore rules are essential for protecting local configuration, database backups, and infrastructure state.
 - Infrastructure deployment and application configuration should be independently validated.
 - HTTP success alone does not prove that the WordPress database is functioning correctly; database connectivity must also be tested.
+- Private RDS databases can be accessed securely from a local workstation through an SSH tunnel.
+- Exact SQL row counts are more reliable than estimated table row counts when validating a database migration.
+- The application and database tiers should be managed independently.
+- The original EC2 database should be retained until migration validation and rollback requirements are satisfied.
+- Ansible roles must reflect the actual architecture before being executed against a live environment.
 
-## 8. Support and Maintenance
+## 10. Support and Maintenance
 
 Before making infrastructure changes, review the Terraform plan and confirm the intended resources.
 
 Keep deployment documentation, configuration examples, and troubleshooting records updated as the project evolves.
+
+Review database backups, recovery procedures, security group rules, and application connectivity regularly.

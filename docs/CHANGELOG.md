@@ -2,6 +2,47 @@
 
 All notable project changes are documented in this file.
 
+## [1.1.0] - 2026-12-07
+
+### Added
+
+- Provisioned a private Amazon RDS MySQL 8.0.46 database.
+- Configured RDS in a Multi-AZ deployment across two Availability Zones.
+- Created an RDS DB subnet group using private subnets.
+- Configured RDS security group access to allow MySQL connections only from the EC2 application security group.
+- Enabled RDS storage encryption, automated backups, and deletion protection.
+- Created a database backup from the original EC2 MySQL database.
+- Transferred and imported the WordPress database into Amazon RDS.
+- Migrated all 12 WordPress database tables to RDS.
+- Added the RDS database endpoint to Ansible Vault.
+- Updated the Ansible WordPress configuration template to use the RDS endpoint.
+- Deployed the updated WordPress configuration to EC2 using Ansible.
+
+### Validation
+
+- Confirmed RDS status was `available`.
+- Verified EC2 connectivity to the private RDS endpoint on port 3306.
+- Confirmed all 12 WordPress database tables exist in RDS.
+- Compared exact row counts for six important tables:
+  - `wp_posts`: 6
+  - `wp_users`: 1
+  - `wp_options`: 145
+  - `wp_postmeta`: 2
+  - `wp_usermeta`: 19
+  - `wp_comments`: 1
+- Confirmed WordPress can connect to RDS using PHP.
+- Verified the WordPress database query `SELECT 1` returned successfully.
+- Confirmed the application HTTP endpoint returned `200 OK`.
+- Verified the WordPress homepage rendered successfully in a browser.
+
+### Security and Repository Improvements
+
+- Kept the RDS database private and inaccessible through public network access.
+- Restricted RDS inbound MySQL access to the EC2 application security group.
+- Stored the RDS endpoint and database credentials in Ansible Vault.
+- Preserved the original EC2 database backup for migration recovery.
+- Kept database backup files and sensitive configuration out of source control.
+
 ## [1.0.0] - Initial Deployment
 
 ### Added
@@ -43,10 +84,13 @@ All notable project changes are documented in this file.
 
 ## Planned Changes
 
-- Configure HTTPS.
+- Configure HTTPS using SSL/TLS.
 - Restrict SSH access to trusted IP addresses.
-- Move MySQL to Amazon RDS.
-- Implement database and WordPress backups.
-- Migrate existing WordPress content and media.
+- Complete exact row-count validation for all 12 migrated database tables.
+- Migrate and verify any remaining WordPress media files.
+- Implement and test database and WordPress backup recovery.
+- Review disaster recovery procedures.
 - Add monitoring and centralized logging.
 - Introduce CI/CD automation.
+- Retire the original EC2-hosted MySQL database after the migration rollback period.
+

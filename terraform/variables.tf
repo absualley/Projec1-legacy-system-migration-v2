@@ -65,3 +65,15 @@ variable "key_name" {
   type = string
 
 }
+
+variable "rds_master_username" {
+  description = "RDS administrative username"
+  type        = string
+}
+
+variable "rds_master_password" {
+  description = "RDS administrative password"
+  type        = string
+  sensitive   = true
+}
+
