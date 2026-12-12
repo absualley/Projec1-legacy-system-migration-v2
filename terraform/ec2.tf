@@ -32,7 +32,7 @@ data "aws_ami" "ubuntu" {
 
 resource "aws_instance" "web_server" {
 
-  ami           = data.aws_ami.ubuntu.id
+  ami           = "ami-0f3cf53976cd62294"
   instance_type = var.instance_type
 
   subnet_id = aws_subnet.public.id
