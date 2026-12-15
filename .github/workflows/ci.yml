@@ -1,0 +1,79 @@
+name: Project CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Terraform, Ansible, and Bash
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.15.4"
+
+      - name: Terraform format check
+        working-directory: terraform
+        run: terraform fmt -check -recursive
+
+      - name: Terraform initialize
+        working-directory: terraform
+        run: terraform init -backend=false -lockfile=readonly
+
+      - name: Terraform validate
+        working-directory: terraform
+        run: terraform validate
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ansible
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ansible-core==2.18.6
+
+      - name: Install Ansible collections
+        run: ansible-galaxy collection install -r ansible/requirements.yml
+
+      - name: Prepare CI Ansible variables
+        run: |
+          cp ansible/group_vars/all.yml.example ansible/group_vars/all.yml.ci
+          mkdir -p "$RUNNER_TEMP/ansible-group-vars"
+          cp ansible/group_vars/all.yml.ci "$RUNNER_TEMP/ansible-group-vars/all.yml"
+          mv ansible/group_vars/all.yml ansible/group_vars/all.yml.vault
+          cp "$RUNNER_TEMP/ansible-group-vars/all.yml" ansible/group_vars/all.yml
+          rm ansible/group_vars/all.yml.ci
+
+      - name: Ansible syntax check
+        run: |
+          printf '[webservers]\nlocalhost ansible_connection=local\n' > "$RUNNER_TEMP/ci-inventory"
+          ansible-playbook --syntax-check \
+            -i "$RUNNER_TEMP/ci-inventory" \
+            ansible/playbook.yml
+
+      - name: Restore encrypted Ansible variables
+        if: always()
+        run: |
+          if [ -f ansible/group_vars/all.yml.vault ]; then
+            mv ansible/group_vars/all.yml.vault ansible/group_vars/all.yml
+          fi
+
+      - name: Bash syntax check
+        run: |
+          bash -n deploy.sh
+          bash -n terraform/load-rds-credentials.sh
