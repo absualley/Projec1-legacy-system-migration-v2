@@ -10,7 +10,7 @@ on:
 
 permissions:
   contents: read
-
+  id-token: write
 jobs:
   validate:
     name: Validate Terraform, Ansible, and Bash
@@ -77,3 +77,19 @@ jobs:
         run: |
           bash -n deploy.sh
           bash -n terraform/load-rds-credentials.sh
+  aws-auth-test:
+    name: Test GitHub to AWS Authentication
+    needs: validate
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Configure AWS credentials using OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::905418475979:role/GitHubActionsWordPressSSMDeployPolicy
+          aws-region: us-east-1
+          role-session-name: GitHubActionsDeploymentTest
+
+      - name: Verify AWS identity
+        run: aws sts get-caller-identity
