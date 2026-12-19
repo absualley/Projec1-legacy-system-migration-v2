@@ -4,11 +4,11 @@
 
 This project modernizes a legacy WordPress hosting environment on Amazon Web Services (AWS).
 
-Terraform provisions the AWS infrastructure, while Ansible automates server configuration and WordPress deployment.
+Terraform provisions and manages the AWS infrastructure, while Ansible automates application server configuration and WordPress database connection deployment.
 
 The architecture separates the WordPress application from its database by hosting the application on Amazon EC2 and the database on Amazon RDS for MySQL.
 
-The implementation demonstrates infrastructure automation, network isolation, database migration, configuration management, and application validation.
+The implementation demonstrates infrastructure as code, network isolation, database migration, configuration management, monitoring, backup and recovery testing, and application validation.
 
 ## 2. AWS Infrastructure
 
@@ -26,7 +26,7 @@ The AWS environment is deployed in the `us-east-1` region.
 - **VPC:** Provides an isolated network environment.
 - **Internet Gateway:** Provides internet connectivity for the public subnet.
 - **Public route table:** Routes internet-bound traffic through the Internet Gateway.
-- **Private route table:** Keeps private subnet routes isolated from direct internet access.
+- **Private route table:** Keeps the database subnets isolated from direct internet access.
 - **Public subnet:** Hosts the Ubuntu EC2 application server.
 - **Private subnets:** Host the RDS database deployment across two Availability Zones.
 
@@ -44,10 +44,9 @@ The AWS environment is deployed in the `us-east-1` region.
 ### EC2 Configuration
 
 - Instance type: `t3.micro`
-- Public IP: `3.230.115.68`
 - Operating system: Ubuntu 24.04 LTS
 - Web server: Apache
-- Database client: MySQL 8.0 client
+- Database client: MySQL client
 - IAM instance profile attached
 
 ### RDS Configuration
@@ -63,7 +62,7 @@ The AWS environment is deployed in the `us-east-1` region.
 - Deletion protection: Enabled
 - Database port: `3306`
 
-The RDS subnet group uses private subnets in two Availability Zones. Multi-AZ deployment provides a standby database instance in a separate Availability Zone for availability and failover.
+The RDS subnet group uses private subnets in two Availability Zones. Multi-AZ deployment provides a standby database in a separate Availability Zone to support availability and failover.
 
 ## 3. Application Architecture
 
@@ -75,11 +74,11 @@ The application uses three logical layers:
 | Application | PHP / WordPress | Processes application logic |
 | Data | Amazon RDS for MySQL | Stores WordPress content and configuration |
 
-Apache, PHP, and WordPress run on the EC2 instance. The database runs separately on Amazon RDS.
+Apache, PHP, and WordPress run on the EC2 instance. The WordPress database runs separately on Amazon RDS.
 
-The original local MySQL database on EC2 has been retained as a rollback option during migration verification.
+The original local MySQL database on EC2 has been retained temporarily as a rollback option. It has not been retired.
 
-## 4. Infrastructure Automation
+## 4. Infrastructure and Configuration Automation
 
 ### Terraform
 
@@ -94,25 +93,29 @@ Terraform manages AWS infrastructure, including:
 - RDS database instance
 - RDS subnet group
 - Database security group
+- CloudWatch monitoring resources
 
-Terraform uses the AWS provider and manages infrastructure configuration through version-controlled `.tf` files.
+Terraform configuration is maintained in version-controlled `.tf` files. Sensitive variable files and local Terraform state are excluded from Git.
 
 ### Ansible
 
-Ansible configures the EC2 instance and deploys the WordPress application.
+Ansible configures the EC2 application server.
 
-The playbook organizes server configuration into roles:
+The active playbook uses these roles:
 
 - Apache installation and configuration
 - PHP installation
-- MySQL installation and database setup
-- WordPress deployment and configuration
+- WordPress configuration
+
+The MySQL role remains in the repository but is excluded from the active playbook because the WordPress database has been migrated to Amazon RDS.
 
 The WordPress configuration template uses Ansible variables for the database name, username, password, and database host.
 
-Ansible Vault encrypts sensitive configuration variables, including database credentials and the RDS endpoint.
+Ansible Vault encrypts sensitive configuration variables.
 
-For the database migration cutover, the WordPress template was deployed separately using Ansible's template module. The full playbook was not rerun, avoiding unnecessary changes to the local MySQL service.
+The deployment script, `deploy.sh`, checks required tools and files, validates Ansible syntax, tests EC2 connectivity, and runs the Ansible playbook.
+
+The deployment script is initiated locally from the project workstation.
 
 ## 5. Database Migration Architecture
 
@@ -122,16 +125,16 @@ The project migrated the WordPress database from the local MySQL database on EC2
 
 1. Verified the source WordPress database on EC2.
 2. Created a database backup using `mysqldump`.
-3. Transferred the SQL backup from EC2 to the local Mac.
+3. Transferred the SQL backup from EC2 to the local workstation.
 4. Connected to private RDS through an SSH tunnel via EC2.
 5. Created and configured the WordPress database user on RDS.
 6. Imported the SQL backup into RDS.
-7. Verified the migrated WordPress tables.
-8. Compared exact row counts for six important tables.
+7. Confirmed that all 12 WordPress tables were present.
+8. Compared row counts for all 12 tables against the original database.
 9. Updated the WordPress database host in Ansible Vault.
 10. Deployed the updated `wp-config.php` using Ansible.
 11. Tested WordPress database connectivity against RDS.
-12. Verified the website through HTTP and a browser.
+12. Verified website availability through HTTP and a browser.
 
 ### Database Connectivity
 
@@ -141,7 +144,9 @@ The RDS security group permits MySQL traffic from the EC2 application security g
 
 The database is not publicly accessible.
 
-## 6. Deployment Flow
+## 6. Deployment and CI/CD Flow
+
+### Infrastructure Deployment
 
 1. Terraform initializes the AWS provider.
 2. Terraform validates the configuration.
@@ -149,21 +154,50 @@ The database is not publicly accessible.
 4. Terraform outputs provide infrastructure details.
 5. Ansible inventory identifies the EC2 application server.
 6. Ansible verifies SSH connectivity.
-7. Ansible configures the application server.
-8. WordPress is deployed and configured.
-9. The source database is backed up and migrated to RDS.
-10. Ansible Vault stores the RDS endpoint and database credentials.
-11. Ansible deploys the updated WordPress configuration.
-12. WordPress database connectivity and website availability are tested.
+7. Ansible configures Apache and PHP.
+8. Ansible deploys the WordPress database configuration.
+9. WordPress database connectivity and website availability are tested.
+
+### Continuous Integration
+
+GitHub Actions automates CI validation when changes are pushed to the `main` branch or a pull request targets `main`.
+
+The workflow validates:
+
+- Terraform formatting
+- Terraform initialization and configuration
+- Ansible syntax
+- Bash script syntax
+
+The GitHub Actions CI workflow completed successfully.
+
+Terraform infrastructure provisioning is not executed by the CI workflow.
+
+### Continuous Deployment
+
+Application deployment is automated through the local `deploy.sh` script and Ansible playbook.
+
+The deployment workflow:
+
+1. Checks required commands and files.
+2. Validates Ansible playbook syntax.
+3. Tests connectivity to the EC2 application server.
+4. Runs the Ansible playbook.
+5. Deploys the WordPress database configuration.
+
+The deployment was successfully executed from the local workstation.
+
+GitHub Actions does not currently trigger this deployment automatically.
 
 ## 7. Security Design
 
-Security controls include:
+Implemented security controls include:
 
 - VPC isolation using public and private subnets.
 - Security Groups controlling application and database traffic.
 - RDS configured as non-publicly accessible.
 - RDS storage encryption.
+- Multi-AZ database deployment.
 - SSH key-based authentication.
 - IAM instance profile attached to EC2.
 - Ansible Vault for encrypted configuration variables.
@@ -175,46 +209,84 @@ Further production hardening includes:
 - Restricting SSH access to trusted IP addresses.
 - Configuring HTTPS with a valid TLS certificate.
 - Reviewing IAM permissions using least privilege.
-- Implementing database backup and recovery testing.
+- Reviewing secrets management and credential rotation procedures.
 - Protecting and securely storing Terraform state.
 
-## 8. Deployment Validation
+## 8. Monitoring, Backup, and Recovery
+
+### CloudWatch Monitoring
+
+Amazon CloudWatch monitoring has been configured for the application and database infrastructure.
+
+Implemented monitoring includes:
+
+- EC2 CPU utilization alarm.
+- EC2 instance status check alarm.
+- RDS CPU utilization alarm.
+- RDS free storage space alarm.
+- RDS database connections alarm.
+- CloudWatch dashboard for project monitoring.
+- SNS email notifications for monitoring alerts.
+
+The configured CloudWatch alarms were verified in an OK state.
+
+### Backup and Recovery Testing
+
+RDS automated backups are configured with a 7-day retention period.
+
+A manual RDS snapshot was created and retained for recovery purposes.
+
+A disaster recovery test was performed by restoring the snapshot to a temporary RDS instance.
+
+The restored database was checked to confirm that all 12 WordPress tables and their row counts matched the production database.
+
+The temporary restore instance was deleted after successful validation. The manual snapshot was retained.
+
+Exact Recovery Time Objective (RTO) and Recovery Point Objective (RPO) measurements have not been established.
+
+## 9. Deployment Validation
 
 The following checks have been completed successfully:
 
 - Terraform infrastructure provisioning.
+- Ansible playbook syntax validation.
 - Ansible SSH connectivity test.
 - RDS instance status confirmed as `available`.
 - RDS Multi-AZ configuration verified.
 - RDS public accessibility confirmed disabled.
 - EC2-to-RDS connectivity on port `3306`.
 - WordPress database imported into RDS.
-- Twelve WordPress tables confirmed present.
-- Six important table row counts compared successfully.
-- Ansible Vault RDS endpoint verified.
+- All 12 WordPress tables confirmed present.
+- Row counts for all 12 tables compared successfully against the original database.
+- Ansible Vault configuration verified.
 - WordPress configuration deployed using Ansible.
-- WordPress PHP database query returned `1` using `SELECT 1`.
+- WordPress database query returned `1` using `SELECT 1`.
 - HTTP request returned `200 OK`.
 - WordPress homepage loaded successfully in the browser.
+- GitHub Actions CI workflow completed successfully.
+- Local Ansible deployment script completed successfully.
+- CloudWatch alarms and dashboard configured and verified.
+- RDS snapshot restore test completed successfully.
 
-The exact row counts for all twelve tables and HTTPS configuration remain pending.
-
-## 9. Current Architecture Limitations
+## 10. Current Architecture Limitations
 
 - The application currently runs on a single EC2 instance.
 - HTTPS is not yet configured.
-- SSH access requires further restriction.
+- SSH access requires further restriction for production use.
 - The original local MySQL database remains available for rollback and has not yet been retired.
-- Full application recovery and disaster recovery procedures require further testing.
-- Monitoring and centralized logging require further implementation.
+- RTO and RPO have not been formally measured.
+- GitHub Actions automates CI validation but does not automatically trigger application deployment.
 
-## 10. Future Architecture Improvements
+## 11. Future Architecture Improvements
+
+Potential production improvements include:
 
 - Configure HTTPS with a valid TLS certificate.
 - Restrict SSH access to trusted IP addresses.
-- Complete full database migration validation.
-- Implement and test automated backups and recovery.
-- Retire the original local MySQL database after successful validation and an approved rollback period.
+- Retire the original local MySQL database after an approved rollback period.
+- Establish and test measurable RTO and RPO targets.
 - Introduce an Application Load Balancer if multiple application instances are deployed.
-- Add monitoring, centralized logging, and alerting.
-- Implement a CI/CD pipeline for controlled application deployments.
+- Consider scaling the application tier for higher availability.
+- Expand centralized logging and operational monitoring.
+- Consider integrating the Ansible deployment process with an approved automated release workflow.
+- Review IAM permissions, secrets management, and Terraform state storage for production readiness.

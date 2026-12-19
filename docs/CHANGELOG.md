@@ -2,6 +2,42 @@
 
 All notable project changes are documented in this file.
 
+## [1.2.0] - 2026-12-15
+
+### Added
+
+- Added a GitHub Actions CI workflow for automated repository validation.
+- Added Terraform formatting, initialization, and validation checks to the CI workflow.
+- Added Ansible playbook syntax validation and Bash script syntax validation.
+- Added CloudWatch monitoring for EC2 and RDS resources.
+- Configured CloudWatch alarms for EC2 CPU utilization, EC2 status checks, RDS CPU utilization, RDS free storage, and database connections.
+- Configured Amazon SNS email notifications for monitoring alarms.
+- Completed a database snapshot restore test to validate disaster recovery procedures.
+- Updated project architecture, deployment, and operational documentation.
+
+### Validation
+
+- Confirmed the GitHub Actions CI workflow completed successfully.
+- Successfully executed the local `./deploy.sh` deployment script.
+- Confirmed Ansible deployment completed with `unreachable=0` and `failed=0`.
+- Compared exact row counts for all 12 WordPress database tables between the original database, RDS, and the restored database.
+- Confirmed the restored database contained the expected WordPress data.
+- Verified CloudWatch alarms and confirmed their expected healthy status after testing.
+- Confirmed the temporary database restore was deleted after validation.
+- Retained the manual database snapshot for recovery purposes.
+
+### Deployment and Automation
+
+- Confirmed application deployment is initiated manually from the local machine using `./deploy.sh`.
+- Confirmed the deployment script performs prerequisite checks, Ansible syntax validation, EC2 connectivity testing, and playbook execution.
+- Confirmed GitHub Actions performs CI validation but does not automatically deploy the application.
+
+### Security and Repository Improvements
+
+- Continued using Ansible Vault to protect sensitive deployment variables.
+- Kept Terraform state, sensitive variable files, private keys, Vault files, and database backups out of source control.
+- Maintained the private RDS database configuration and restricted database access to the EC2 application security group.
+
 ## [1.1.0] - 2026-12-07
 
 ### Added
@@ -23,13 +59,7 @@ All notable project changes are documented in this file.
 - Confirmed RDS status was `available`.
 - Verified EC2 connectivity to the private RDS endpoint on port 3306.
 - Confirmed all 12 WordPress database tables exist in RDS.
-- Compared exact row counts for six important tables:
-  - `wp_posts`: 6
-  - `wp_users`: 1
-  - `wp_options`: 145
-  - `wp_postmeta`: 2
-  - `wp_usermeta`: 19
-  - `wp_comments`: 1
+- Compared exact row counts for all 12 WordPress database tables.
 - Confirmed WordPress can connect to RDS using PHP.
 - Verified the WordPress database query `SELECT 1` returned successfully.
 - Confirmed the application HTTP endpoint returned `200 OK`.
@@ -86,11 +116,8 @@ All notable project changes are documented in this file.
 
 - Configure HTTPS using SSL/TLS.
 - Restrict SSH access to trusted IP addresses.
-- Complete exact row-count validation for all 12 migrated database tables.
-- Migrate and verify any remaining WordPress media files.
-- Implement and test database and WordPress backup recovery.
-- Review disaster recovery procedures.
-- Add monitoring and centralized logging.
-- Introduce CI/CD automation.
+- Review IAM permissions and least-privilege access.
+- Improve centralized logging and operational visibility.
 - Retire the original EC2-hosted MySQL database after the migration rollback period.
-
+- Review and finalize production disaster recovery objectives, including measurable RTO and RPO targets.
+- Migrate and verify any remaining WordPress media files, if applicable.

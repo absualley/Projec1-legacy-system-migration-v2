@@ -276,6 +276,33 @@ Do not blindly run the original full playbook against the live RDS-based environ
 
 For the migrated environment, use the targeted WordPress configuration template deployment when only the database connection settings need to change.
 
+### Error: Local deployment script fails
+
+**Cause:** A prerequisite command, required configuration file, Ansible syntax check, EC2 connectivity test, or playbook execution may have failed.
+
+**Resolution:**
+
+From the project root on your local Mac, run:
+
+```bash
+./deploy.sh
+```
+
+Review the output to identify the failed stage.
+
+Check that:
+
+- Ansible is installed and available in the local shell.
+- Required Ansible configuration and inventory files exist.
+- The Ansible Vault password file is available locally.
+- The EC2 instance is running and reachable over SSH.
+- The configured SSH private key exists and has appropriate permissions.
+- The active Ansible playbook passes its syntax check.
+
+The deployment script checks prerequisites, validates Ansible syntax, tests EC2 connectivity, and executes the Ansible playbook.
+
+Do not assume the script provisions or destroys AWS infrastructure. Terraform infrastructure operations are separate from this deployment script.
+
 ## 4. Apache, PHP, and MySQL Issues
 
 ### Error: Apache is not running
@@ -401,18 +428,13 @@ SELECT COUNT(*) FROM wp_users;
 SELECT COUNT(*) FROM wp_options;
 ```
 
-Compare the original database and RDS results.
+For this project, exact SQL row counts were verified for all 12 WordPress database tables.
 
-For this project, exact row counts were verified for six important tables:
+The validation compared the original EC2-hosted database, the migrated RDS database, and the restored database.
 
-- `wp_posts`: 6
-- `wp_users`: 1
-- `wp_options`: 145
-- `wp_postmeta`: 2
-- `wp_usermeta`: 19
-- `wp_comments`: 1
+If a future migration produces different row counts, investigate the affected tables before considering the migration complete.
 
-The remaining six tables still require exact row-count validation.
+Do not rely on estimated `information_schema.tables.table_rows` values when exact validation is required.
 
 ### Error: Cannot connect to private RDS from a local Mac
 
@@ -551,6 +573,22 @@ git remote set-url origin YOUR_GITHUB_REPOSITORY_URL
 
 Check ignore rules and ensure Terraform state, local variable files, database backups, private keys, and Vault password files are excluded.
 
+### Error: GitHub Actions CI workflow fails
+
+**Cause:** Terraform formatting or validation, Ansible syntax validation, Bash syntax validation, or workflow configuration may contain an error.
+
+**Resolution:**
+
+1. Open the repository on GitHub.
+2. Navigate to the Actions tab.
+3. Select the failed workflow run.
+4. Open the failed job and inspect its logs.
+5. Correct the reported configuration or syntax issue.
+6. Commit and push the correction to the repository.
+7. Confirm that the next workflow run succeeds.
+
+The current GitHub Actions workflow performs CI validation. It does not automatically deploy the WordPress application.
+
 ## 8. Deployment Validation Checklist
 
 Use these checks after deployment.
@@ -617,6 +655,8 @@ Verify that the RDS database contains all 12 WordPress tables and compare exact 
 - The application and database tiers should be managed independently.
 - The original EC2 database should be retained until migration validation and rollback requirements are satisfied.
 - Ansible roles must reflect the actual architecture before being executed against a live environment.
+- GitHub Actions CI validation and application deployment are separate processes in this project.
+- Deployment scripts should be tested independently from Terraform infrastructure operations.
 
 ## 10. Support and Maintenance
 

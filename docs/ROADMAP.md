@@ -6,7 +6,9 @@ This roadmap outlines the development and modernization of the Legacy WordPress 
 
 The project has successfully deployed WordPress using Terraform and Ansible and migrated its database from EC2-hosted MySQL to a private Amazon RDS MySQL database.
 
-Future work focuses on improving security, completing application migration validation, strengthening reliability, introducing monitoring, and implementing CI/CD automation.
+The project also includes GitHub Actions continuous integration, CloudWatch monitoring and alarms, and a completed database snapshot restoration test.
+
+Future work focuses on security hardening, completing application migration validation, strengthening operational reliability, improving centralized logging, and expanding deployment automation.
 
 ## Phase 1 — Core Deployment
 
@@ -53,9 +55,8 @@ Future work focuses on improving security, completing application migration vali
 - [x] Update WordPress database configuration to use the RDS endpoint.
 - [x] Validate database connectivity and application functionality.
 - [x] Confirm all 12 WordPress database tables exist in RDS.
-- [x] Compare exact row counts for six important WordPress tables.
-- [ ] Complete exact row-count validation for all 12 tables.
-- [ ] Test database backup restoration and recovery procedures.
+- [x] Compare exact row counts for all 12 WordPress database tables.
+- [x] Test database snapshot restoration and verify restored data.
 
 ## Phase 4 — Application Migration
 
@@ -79,26 +80,39 @@ Future work focuses on improving security, completing application migration vali
 - [x] Enable RDS automated backups with a seven-day retention period.
 - [x] Enable RDS deletion protection.
 - [x] Configure RDS Multi-AZ deployment.
-- [ ] Configure Amazon CloudWatch monitoring.
-- [ ] Create operational alarms.
+- [x] Configure Amazon CloudWatch monitoring for EC2 and RDS.
+- [x] Create operational alarms for EC2 and RDS metrics.
+- [x] Configure Amazon SNS email notifications for alarms.
+- [x] Perform a database snapshot restoration test.
+- [x] Verify restored database contents against the original database.
 - [ ] Centralize application and system logs.
 - [ ] Establish complete backup and recovery procedures.
-- [ ] Test recovery from a database failure.
 - [ ] Test recovery from an application failure.
 - [ ] Document disaster recovery procedures.
+- [ ] Define and measure production recovery objectives (RTO and RPO).
 
 ## Phase 6 — CI/CD and Automation
 
-**Status: Planned**
+**Status: In Progress**
 
-- [ ] Integrate deployment with GitHub.
-- [ ] Introduce automated testing.
-- [ ] Add Terraform validation to CI.
-- [ ] Automate Ansible syntax checks.
+- [x] Integrate the GitHub repository with GitHub Actions.
+- [x] Add Terraform formatting checks to CI.
+- [x] Add Terraform initialization and validation checks to CI.
+- [x] Automate Ansible playbook syntax validation.
+- [x] Add Bash deployment script syntax validation.
+- [x] Validate the CI workflow through a successful GitHub Actions run.
+- [x] Maintain a local deployment script that runs Ansible deployment checks and application deployment.
+- [ ] Introduce automated application testing.
 - [ ] Implement controlled deployment approvals.
-- [ ] Review and update Ansible roles for the RDS architecture.
-- [ ] Implement automated application deployment.
+- [ ] Implement automated application deployment through a CI/CD pipeline.
 - [ ] Add deployment status reporting.
+- [ ] Review and update Ansible roles for the RDS architecture.
+
+**Current Automation Model**
+
+- GitHub Actions performs continuous integration and repository validation.
+- Application deployment is initiated manually from the local machine using `./deploy.sh`.
+- GitHub Actions does not currently trigger application deployment automatically.
 
 ## Long-Term Goal
 

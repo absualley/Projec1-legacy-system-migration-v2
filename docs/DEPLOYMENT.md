@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-This guide explains how to provision AWS infrastructure and deploy a WordPress application using Terraform and Ansible.
+This guide documents how to configure, validate, and deploy the migrated WordPress application using Terraform and Ansible.
 
 The project modernizes a legacy WordPress hosting environment by separating the application and database tiers.
 
@@ -11,11 +11,16 @@ The deployed architecture consists of:
 - An Ubuntu EC2 instance running Apache, PHP, and WordPress.
 - A private Amazon RDS MySQL database.
 - A custom VPC with public and private subnets across two Availability Zones.
-- Security groups controlling communication between the application and database.
-- Ansible automation for application configuration.
+- Security Groups controlling communication between the application and database.
+- Terraform for AWS infrastructure management.
+- Ansible for application server configuration.
 - Ansible Vault for sensitive configuration and database credentials.
+- GitHub Actions for automated CI validation.
+- CloudWatch for infrastructure monitoring and alerting.
 
-Terraform provisions the AWS infrastructure, while Ansible configures the application server.
+Terraform manages the AWS infrastructure, while Ansible configures the application server and WordPress database connection.
+
+**Deployment distinction:** GitHub Actions automates CI validation. Application deployment is initiated locally using `./deploy.sh`. GitHub Actions does not currently trigger the deployment automatically.
 
 ## 2. Prerequisites
 
@@ -35,16 +40,20 @@ You also need:
 - An existing EC2 SSH key pair and its private key.
 - Access to the project repository.
 - An Ansible Vault password.
-- Appropriate AWS permissions to provision EC2, VPC, security groups, IAM, and RDS resources.
+- Access to the existing Terraform state when managing existing infrastructure.
 
 ## 3. Clone the Repository
+
+Clone the repository:
 
 ```bash
 git clone YOUR_GITHUB_REPOSITORY_URL
 cd Project1-legacy-system-migration-v2
 ```
 
-Replace the repository URL with your actual GitHub repository URL.
+Replace the repository URL with the actual GitHub repository URL.
+
+For an existing local project checkout, navigate to the project directory instead of cloning another copy.
 
 ## 4. Configure Terraform
 
@@ -54,15 +63,15 @@ Navigate to the Terraform directory:
 cd terraform
 ```
 
-Create your local variables file:
+Create your local variables file if it does not already exist:
 
 ```bash
 cp terraform.tfvars.example terraform.tfvars
 ```
 
-Edit `terraform.tfvars` and confirm that the AWS region, project name, environment, instance type, and EC2 key pair name match your environment.
+Edit `terraform.tfvars` and confirm that the AWS region, project name, environment, instance type, and EC2 key pair name match the intended environment.
 
-Initialize Terraform:
+Initialize Terraform when setting up a working directory:
 
 ```bash
 terraform init
@@ -80,15 +89,15 @@ Review the proposed infrastructure changes:
 terraform plan
 ```
 
-Apply the configuration after reviewing the plan:
+**Important operational guidance:**
 
-```bash
-terraform apply
-```
+- Use the existing Terraform state when managing the existing environment.
+- Do not create a separate state for already managed infrastructure.
+- Review every Terraform plan before approving infrastructure changes.
+- Do not run `terraform apply` merely to deploy WordPress application configuration.
+- The GitHub Actions CI workflow validates Terraform but does not provision AWS resources.
 
-Confirm the deployment when Terraform requests approval.
-
-Retrieve the EC2 public DNS:
+Retrieve the EC2 public DNS if the Terraform output is available:
 
 ```bash
 terraform output -raw ec2_public_dns
@@ -100,11 +109,9 @@ Retrieve the EC2 public IP if the output is available:
 terraform output -raw ec2_public_ip
 ```
 
-**Important:** If the infrastructure already exists, use the existing Terraform state and review the plan carefully. Do not initialize a separate state or recreate resources unnecessarily.
-
 ## 5. Configure Ansible Vault
 
-Navigate to the Ansible directory:
+Navigate to the Ansible directory from the Terraform directory:
 
 ```bash
 cd ../ansible
@@ -117,36 +124,47 @@ The project uses Ansible Vault to protect sensitive configuration, including:
 - Database name and connection details.
 - Other sensitive application configuration.
 
-If `group_vars/all.yml` already exists as an encrypted Ansible Vault file, do not overwrite it with the example file.
+The encrypted file is:
 
-Create the local Vault password directory if necessary:
+```text
+group_vars/all.yml
+```
+
+Do not overwrite an existing encrypted Vault file with the example file.
+
+The local Vault password file is stored outside the repository:
+
+```text
+~/.ansible/vault_pass
+```
+
+Create the directory if necessary:
 
 ```bash
 mkdir -p ~/.ansible
 ```
 
-The Vault password file should be stored outside the repository and contain the password used to encrypt the Ansible variables.
-
-Set its permissions:
+Set restrictive permissions on the Vault password file:
 
 ```bash
 chmod 600 ~/.ansible/vault_pass
 ```
 
-Verify that Ansible can decrypt the variables:
+The password file must already contain the password used to encrypt the Ansible variables.
 
-```bash
-ansible-vault view group_vars/all.yml \
-  --vault-password-file ~/.ansible/vault_pass
-```
-
-Do not commit the Vault password file or decrypted credentials.
+Do not display decrypted credentials in terminal output unnecessarily, and never commit the Vault password file or decrypted credentials.
 
 ## 6. Configure the Ansible Inventory
 
-Update the Ansible inventory with the public DNS of the EC2 instance.
+The inventory identifies the EC2 application server.
 
-Example:
+The project inventory is:
+
+```text
+ansible/inventory
+```
+
+Example configuration:
 
 ```ini
 [webservers]
@@ -158,17 +176,25 @@ ansible_ssh_private_key_file=~/.ssh/aws/wordpress-key.pem
 ansible_python_interpreter=/usr/bin/python3
 ```
 
-Replace `YOUR_EC2_PUBLIC_DNS` with the Terraform output.
+Replace `YOUR_EC2_PUBLIC_DNS` with the correct EC2 public DNS.
 
-Make sure the SSH private key path matches the key pair attached to your EC2 instance.
+Confirm that:
 
-## 7. Validate Ansible Connectivity
+- The EC2 instance is running.
+- The SSH key path is correct.
+- The key pair matches the key attached to the EC2 instance.
+- The security group permits SSH from the connecting workstation.
 
-From the Ansible directory, test connectivity:
+## 7. Validate Ansible Connectivity and Syntax
+
+Run these commands from the project root.
+
+Test EC2 connectivity:
 
 ```bash
-ansible webservers \
-  -i inventory \
+ANSIBLE_CONFIG=ansible/ansible.cfg ansible \
+  -i ansible/inventory \
+  webservers \
   -m ping \
   --vault-password-file ~/.ansible/vault_pass
 ```
@@ -182,33 +208,41 @@ SUCCESS => {
 }
 ```
 
-Check playbook syntax:
+Validate the active playbook syntax:
 
 ```bash
-ansible-playbook \
+ANSIBLE_CONFIG=ansible/ansible.cfg ansible-playbook \
+  -i ansible/inventory \
   --syntax-check \
-  --vault-password-file ~/.ansible/vault_pass \
-  playbook.yml
+  ansible/playbook.yml \
+  --vault-password-file ~/.ansible/vault_pass
 ```
 
-## 8. Provisioning and Application Deployment
+A successful syntax check confirms that Ansible can parse the playbook.
 
-The Ansible playbook organizes configuration into roles for:
+## 8. Application Configuration and Deployment
+
+The active Ansible playbook is:
+
+```text
+ansible/playbook.yml
+```
+
+It uses the following roles:
 
 - Apache
 - PHP
-- MySQL
 - WordPress
 
-For a fresh environment, the playbook can be used to install and configure the application components.
+The MySQL role remains in the repository but is excluded from the active playbook because the WordPress database has been migrated to Amazon RDS.
 
-However, this project now uses Amazon RDS as its database tier.
+The WordPress configuration template is:
 
-**Important operational warning:** The existing MySQL role was originally designed for a local EC2-hosted MySQL database. Do not blindly execute the full playbook against the already migrated production-like application server. Review and update the role tasks first so that they do not reinstall, overwrite, or otherwise interfere with the RDS-based architecture.
+```text
+ansible/roles/wordpress/templates/wp-config.php.j2
+```
 
-For the migrated environment, the WordPress configuration template uses the RDS endpoint stored in Ansible Vault.
-
-The WordPress database settings are configured through:
+It uses Ansible variables for the database connection:
 
 ```php
 define('DB_NAME', '{{ wordpress_database }}');
@@ -217,152 +251,61 @@ define('DB_PASSWORD', '{{ wordpress_db_password }}');
 define('DB_HOST', '{{ wordpress_db_host }}');
 ```
 
-The application configuration can be deployed with the targeted Ansible template task:
+The database endpoint and credentials are stored in encrypted Ansible Vault variables.
 
-```bash
-ansible webservers \
-  -i inventory \
-  -b \
-  -m ansible.builtin.template \
-  -a "src=roles/wordpress/templates/wp-config.php.j2 dest=/var/www/html/wp-config.php owner=www-data group=www-data mode=0644" \
-  --vault-password-file ~/.ansible/vault_pass
-```
+### Deployment Script
 
-This deploys the WordPress configuration without running the full set of roles.
-
-## 9. Database Migration
-
-The project includes a database migration from the original EC2-hosted MySQL database to Amazon RDS.
-
-The migration process consists of:
-
-1. Creating a backup of the original WordPress database.
-2. Creating the private RDS MySQL database.
-3. Configuring the RDS subnet group and security group.
-4. Allowing MySQL traffic from the EC2 application security group.
-5. Transferring the database backup.
-6. Importing the database into RDS.
-7. Updating the Ansible Vault database host variable.
-8. Deploying the updated WordPress configuration.
-9. Testing WordPress database connectivity.
-
-The original database backup is retained for recovery during the migration rollback period.
-
-Database backup files contain sensitive information and must not be committed to Git.
-
-## 10. Validate the Application
-
-Check the web server response:
-
-```bash
-curl -I http://YOUR_EC2_PUBLIC_IP
-```
-
-A successful response should include:
+The project includes a local deployment script:
 
 ```text
-HTTP/1.1 200 OK
+deploy.sh
 ```
 
-Verify Apache:
-
-```bash
-ansible webservers \
-  -i inventory \
-  -b \
-  -m shell \
-  -a "systemctl is-active apache2"
-```
-
-Verify the RDS connection from the WordPress application:
-
-```bash
-ansible webservers \
-  -i inventory \
-  -b \
-  -m shell \
-  -a "sudo -u www-data php -r 'require \"/var/www/html/wp-load.php\"; global \$wpdb; echo \"Database: \" . DB_NAME . PHP_EOL; echo \"Database host: \" . DB_HOST . PHP_EOL; echo \"WordPress DB test: \" . \$wpdb->get_var(\"SELECT 1\") . PHP_EOL;'"
-```
-
-A successful test should display the database name, RDS endpoint, and:
-
-```text
-WordPress DB test: 1
-```
-
-To verify database tables, connect to RDS using an authorized MySQL client and run:
-
-```sql
-USE wordpress_db;
-SHOW TABLES;
-```
-
-For the migrated environment, verify that all 12 WordPress tables exist.
-
-Also compare exact row counts between the original database backup/source and RDS.
-
-Finally, open the EC2 public IP address in a browser and confirm that the WordPress homepage loads successfully.
-
-## 11. Automated Deployment
-
-The repository includes a deployment script:
+Run it from the project root:
 
 ```bash
 ./deploy.sh
 ```
 
-The script initializes and validates Terraform, presents the infrastructure plan, requests approval before applying changes, updates the Ansible inventory, checks connectivity, and executes the Ansible playbook.
+The script performs four stages:
 
-Run it only when you intend to provision or update infrastructure.
+1. Checks required Ansible commands and files.
+2. Validates Ansible playbook syntax.
+3. Tests connectivity to the EC2 application server.
+4. Executes the Ansible playbook.
 
-**Important:** Review the deployment script and Ansible roles before running it against the migrated RDS-based environment. The full playbook must be made safe for the RDS architecture before using it for routine deployments.
+A successful deployment should report:
 
-## 12. Security Notes
-
-- Never commit AWS credentials or private SSH keys.
-- Keep Terraform state and local `.tfvars` files out of Git.
-- Use Ansible Vault for sensitive variables.
-- Keep the Vault password file outside the repository.
-- Keep the RDS database private.
-- Restrict RDS MySQL access to the EC2 application security group.
-- Restrict SSH access to trusted IP addresses.
-- Configure HTTPS before production use.
-- Retain database backups and test recovery procedures.
-- Review IAM permissions and security group rules regularly.
-
-## 13. Cleanup
-
-When the environment is no longer required, review the Terraform resources before destroying them.
-
-From the Terraform directory:
-
-```bash
-terraform plan -destroy
+```text
+Deployment completed successfully!
 ```
 
-If you intend to remove the infrastructure, execute:
+The successful project deployment reported:
 
-```bash
-terraform destroy
-```
+- Ansible connectivity: successful.
+- Apache configuration: successful.
+- PHP packages: installed.
+- WordPress configuration: deployed.
+- Failed tasks: zero.
 
-Review the proposed destruction and confirm only when you are ready to remove the AWS resources.
+The script does not run Terraform commands or destroy infrastructure.
 
-**Warning:** The RDS database has deletion protection and requires a final snapshot. Review the RDS deletion settings and backup requirements before attempting to destroy the environment. Do not disable deletion protection or delete the database unless you have explicitly decided to retire it and have secured the required backups.
+## 9. Database Migration
 
-## 14. Deployment Scope and Remaining Work
+The project migrated the WordPress database from the original EC2-hosted MySQL database to private Amazon RDS.
 
-The project has successfully migrated the WordPress database from EC2-hosted MySQL to private Amazon RDS.
+The completed migration process included:
 
-The following items remain:
+1. Verifying the original WordPress database on EC2.
+2. Creating a database backup using `mysqldump`.
+3. Transferring the SQL backup to the local workstation.
+4. Connecting to private RDS through an SSH tunnel via EC2.
+5. Creating and configuring the WordPress database user on RDS.
+6. Importing the database backup into RDS.
+7. Confirming all 12 WordPress tables were present.
+8. Comparing row counts for all 12 tables against the original database.
+9. Updating the database host in Ansible Vault.
+10. Deploying the updated WordPress configuration.
+11. Testing WordPress database connectivity against RDS.
 
-- Complete exact row-count validation for all 12 migrated tables.
-- Verify any remaining WordPress media files, themes, and plugins.
-- Configure HTTPS using SSL/TLS.
-- Restrict SSH access to trusted IP addresses.
-- Implement and test database backup recovery.
-- Review disaster recovery procedures.
-- Add monitoring and centralized logging.
-- Introduce CI/CD automation.
-- Retire the original EC2-hosted MySQL database after the rollback period.
-
+The original EC2-hosted MySQL
