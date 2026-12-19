@@ -116,3 +116,7 @@ jobs:
 
       - name: Verify AWS identity
         run: aws sts get-caller-identity
+      - name: Verify EC2 SSM connectivity
+        run: |
+          aws ssm describe-instance-information \
+            --filters "Key=InstanceIds,Values=i-00f37e4b9f56697aa"
