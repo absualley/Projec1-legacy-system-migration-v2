@@ -77,12 +77,15 @@ jobs:
         run: |
           bash -n deploy.sh
           bash -n terraform/load-rds-credentials.sh
-  aws-auth-test:
+
+aws-auth-test:
     name: Test GitHub to AWS Authentication
     needs: validate
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-            - name: Inspect GitHub OIDC token claims
+
+    steps:
+      - name: Inspect GitHub OIDC token claims
         run: |
           TOKEN_RESPONSE=$(curl -sS \
             -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
@@ -102,7 +105,7 @@ jobs:
           for key in ["iss", "aud", "sub"]:
               print(f"{key}: {claims.get(key)}")
           PY
-    steps:
+
       - name: Configure AWS credentials using OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
