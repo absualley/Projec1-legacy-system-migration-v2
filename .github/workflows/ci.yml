@@ -120,7 +120,7 @@ jobs:
         run: |
           aws ssm describe-instance-information \
             --filters "Key=InstanceIds,Values=i-00f37e4b9f56697aa"
-            - name: Test SSM remote command execution
+      - name: Test SSM remote command execution
         run: |
           COMMAND_ID=$(aws ssm send-command \
             --instance-ids "i-00f37e4b9f56697aa" \
