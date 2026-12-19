@@ -11,6 +11,7 @@ on:
 permissions:
   contents: read
   id-token: write
+
 jobs:
   validate:
     name: Validate Terraform, Ansible, and Bash
@@ -78,7 +79,7 @@ jobs:
           bash -n deploy.sh
           bash -n terraform/load-rds-credentials.sh
 
-aws-auth-test:
+  aws-auth-test:
     name: Test GitHub to AWS Authentication
     needs: validate
     runs-on: ubuntu-latest
